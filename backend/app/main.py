@@ -6,31 +6,44 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import chat, conversations, health, settings as settings_api
+from app.api import chat, conversations, health, settings as settings_api, ws_voice
 from app.config import settings
+from app.core.audio.asr_base import ASRAdapter
+from app.core.audio.asr_whisper import FasterWhisperAdapter
 from app.core.llm.llm_base import LLMAdapter
 from app.core.llm.ollama import OllamaAdapter
+from app.core.tts.kokoro import KokoroTTSAdapter
+from app.core.tts.tts_base import TTSAdapter
 from app.db.database import init_db
 
 
 def create_app(
     db_path: Path | None = None,
     llm_adapter: LLMAdapter | None = None,
+    asr_adapter: ASRAdapter | None = None,
+    tts_adapter: TTSAdapter | None = None,
 ) -> FastAPI:
     """Create and configure the Aika FastAPI application."""
     resolved_db = db_path or settings.resolved_db_path
+    resolved_llm = llm_adapter or OllamaAdapter(settings.ollama_base_url)
+    resolved_asr = asr_adapter or FasterWhisperAdapter()
+    resolved_tts = tts_adapter or KokoroTTSAdapter()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         settings.apply_offline_env()
         await init_db(resolved_db)
         app.state.db_path = resolved_db
-        app.state.llm_adapter = llm_adapter or OllamaAdapter(settings.ollama_base_url)
+        app.state.llm_adapter = resolved_llm
+        app.state.asr_adapter = resolved_asr
+        app.state.tts_adapter = resolved_tts
         yield
 
     app = FastAPI(title="Aika API", version="0.1.0", lifespan=lifespan)
     app.state.db_path = resolved_db
-    app.state.llm_adapter = llm_adapter or OllamaAdapter(settings.ollama_base_url)
+    app.state.llm_adapter = resolved_llm
+    app.state.asr_adapter = resolved_asr
+    app.state.tts_adapter = resolved_tts
 
     app.add_middleware(
         CORSMiddleware,
@@ -44,6 +57,7 @@ def create_app(
     app.include_router(settings_api.router)
     app.include_router(conversations.router)
     app.include_router(chat.router)
+    app.include_router(ws_voice.router)
     return app
 
 
