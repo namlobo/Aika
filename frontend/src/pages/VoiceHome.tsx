@@ -2,7 +2,9 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Mic, MicOff, Square, Send, AlertTriangle, Plus } from "lucide-react";
 import {
   fetchConversationDetail,
+  fetchLanguages,
   HealthData,
+  LanguageCapability,
   Message,
   SettingsData,
 } from "../api";
@@ -36,6 +38,10 @@ export default function VoiceHome({
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [language, setLanguage] = useState(settings?.default_language ?? "en-IN");
+  const [codeSwitchMode, setCodeSwitchMode] = useState<SettingsData["code_switch_mode"]>(
+    settings?.code_switch_mode ?? "auto_preserve"
+  );
+  const [langCapabilities, setLangCapabilities] = useState<LanguageCapability[]>([]);
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
@@ -43,10 +49,17 @@ export default function VoiceHome({
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    fetchLanguages().then(setLangCapabilities).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (settings?.default_language) {
       setLanguage(settings.default_language);
     }
-  }, [settings?.default_language]);
+    if (settings?.code_switch_mode) {
+      setCodeSwitchMode(settings.code_switch_mode);
+    }
+  }, [settings?.default_language, settings?.code_switch_mode]);
 
   useEffect(() => {
     if (!activeConversationId) {
@@ -83,6 +96,7 @@ export default function VoiceHome({
           content: ev.text,
           language: ev.language,
           uncertain: ev.uncertain,
+          segments: ev.segments,
           created_at: now,
         },
         {
@@ -131,7 +145,11 @@ export default function VoiceHome({
       endUtterance();
       return;
     }
-    await startSession({ conversation_id: activeConversationId, language });
+    await startSession({
+      conversation_id: activeConversationId,
+      language,
+      code_switch_mode: codeSwitchMode,
+    });
     await startCapture();
   }
 
@@ -181,6 +199,7 @@ export default function VoiceHome({
           conversation_id: activeConversationId,
           message: trimmed,
           language,
+          code_switch_mode: codeSwitchMode,
         }),
       });
 
@@ -225,18 +244,37 @@ export default function VoiceHome({
     }
   }
 
+  const activeLangCap = langCapabilities.find((l) => l.code === language);
+
   return (
     <div className="flex h-full flex-col">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-6 py-4">
         <div>
-          <h1 className="text-lg font-semibold text-white">Voice &amp; Text Assistant</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-lg font-semibold text-white">Voice &amp; Text Assistant</h1>
+            {activeLangCap && (
+              <span
+                title={activeLangCap.notes}
+                className={`rounded-full px-2 py-0.5 text-[11px] font-medium capitalize ${
+                  activeLangCap.support_level === "supported"
+                    ? "bg-emerald-500/15 text-emerald-300"
+                    : activeLangCap.support_level === "partial"
+                    ? "bg-amber-500/15 text-amber-300"
+                    : "bg-rose-500/15 text-rose-300"
+                }`}
+              >
+                {activeLangCap.support_level}
+              </span>
+            )}
+          </div>
           <p className="text-xs text-slate-400">
             Local-first multilingual &amp; code-switching assistant · State:{" "}
             <span className="font-medium capitalize text-indigo-300">{voiceState}</span>
+            {activeLangCap ? ` · ${activeLangCap.notes}` : ""}
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <select
             aria-label="Language"
             value={language}
@@ -248,6 +286,19 @@ export default function VoiceHome({
                 {lang.label}
               </option>
             ))}
+          </select>
+
+          <select
+            aria-label="Code-switch mode"
+            value={codeSwitchMode}
+            onChange={(e) =>
+              setCodeSwitchMode(e.target.value as SettingsData["code_switch_mode"])
+            }
+            className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none"
+          >
+            <option value="auto_preserve">Auto-preserve mix</option>
+            <option value="prefer_regional">Prefer regional</option>
+            <option value="prefer_english">Prefer English</option>
           </select>
 
           <button
@@ -318,7 +369,27 @@ export default function VoiceHome({
                     : "border border-slate-800 bg-slate-900 text-slate-200"
                 }`}
               >
-                <div>{msg.content || (msg.role === "assistant" ? "Thinking..." : "")}</div>
+                <div>
+                  {msg.segments && msg.segments.length > 0 ? (
+                    <span className="space-x-1">
+                      {msg.segments.map((seg, idx) => (
+                        <span
+                          key={idx}
+                          title={`ASR confidence: ${Math.round(seg.confidence * 100)}%`}
+                          className={
+                            seg.uncertain
+                              ? "underline decoration-amber-300 decoration-wavy underline-offset-4"
+                              : ""
+                          }
+                        >
+                          {seg.text}
+                        </span>
+                      ))}
+                    </span>
+                  ) : (
+                    msg.content || (msg.role === "assistant" ? "Thinking..." : "")
+                  )}
+                </div>
                 {msg.uncertain && (
                   <div className="mt-1.5 text-[11px] text-amber-200/90">
                     Low ASR confidence — Aika may ask for clarification.

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { TranscriptSegment } from "../api";
+
 export type VoiceState = "idle" | "listening" | "processing" | "speaking";
 
 export interface VoiceTranscriptEvent {
@@ -8,6 +10,7 @@ export interface VoiceTranscriptEvent {
   language: string;
   confidence: number;
   uncertain: boolean;
+  segments?: TranscriptSegment[];
 }
 
 interface UseVoiceSocketOptions {
@@ -132,7 +135,11 @@ export function useVoiceSocket({
   }, [flushPlayback, onDone, onError, onLlmDelta, onTranscript, onWarning, playNextChunk]);
 
   const startSession = useCallback(
-    async (config: { conversation_id: string | null; language: string }) => {
+    async (config: {
+      conversation_id: string | null;
+      language: string;
+      code_switch_mode?: string;
+    }) => {
       const ws = await ensureConnected();
       ws.send(JSON.stringify({ type: "start", ...config }));
     },

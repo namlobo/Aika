@@ -37,6 +37,23 @@ export interface Conversation {
   updated_at: string;
 }
 
+export interface LanguageCapability {
+  code: string;
+  name: string;
+  native_name: string;
+  support_level: "supported" | "partial" | "experimental";
+  asr_support: boolean;
+  llm_support: boolean;
+  tts_support: boolean;
+  notes: string;
+}
+
+export interface TranscriptSegment {
+  text: string;
+  confidence: number;
+  uncertain: boolean;
+}
+
 export interface Message {
   id: string;
   conversation_id: string;
@@ -44,6 +61,7 @@ export interface Message {
   content: string;
   language?: string | null;
   uncertain?: boolean;
+  segments?: TranscriptSegment[];
   created_at: string;
 }
 
@@ -76,6 +94,12 @@ export async function updateSettings(patch: Partial<SettingsData>): Promise<Sett
 export async function fetchModels(): Promise<ModelCapability[]> {
   const res = await fetch("/api/models");
   if (!res.ok) throw new Error("Failed to load models");
+  return res.json();
+}
+
+export async function fetchLanguages(): Promise<LanguageCapability[]> {
+  const res = await fetch("/api/languages");
+  if (!res.ok) throw new Error("Failed to load language capabilities");
   return res.json();
 }
 
