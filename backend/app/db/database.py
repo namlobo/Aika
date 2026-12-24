@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import aiosqlite
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS conversations (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    language TEXT NOT NULL DEFAULT 'en-IN',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
+    content TEXT NOT NULL,
+    language TEXT,
+    uncertain INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_messages_conversation_id
+    ON messages(conversation_id, created_at);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+"""
+
+
+async def get_connection(db_path: Path) -> aiosqlite.Connection:
+    """Open an async SQLite connection with foreign keys enabled."""
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = await aiosqlite.connect(str(db_path))
+    conn.row_factory = aiosqlite.Row
+    await conn.execute("PRAGMA foreign_keys = ON;")
+    return conn
+
+
+async def init_db(db_path: Path) -> None:
+    """Initialize SQLite schema."""
+    conn = await get_connection(db_path)
+    try:
+        await conn.executescript(SCHEMA_SQL)
+        await conn.commit()
+    finally:
+        await conn.close()
