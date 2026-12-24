@@ -11,6 +11,7 @@ from app.config import settings
 from app.core.language import detect_scripts
 from app.core.llm.llm_base import ChatMessage, ModelUnavailableError, build_system_prompt
 from app.core.rag.vector_store import wrap_rag_context
+from app.db.database import get_connection
 from app.db.models import ConversationRepo, SettingsRepo
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -66,6 +67,17 @@ async def stream_chat(payload: ChatRequest, request: Request) -> StreamingRespon
     system_content = build_system_prompt(
         language, code_switch_mode, detected_scripts=detected_scripts
     )
+    conn = await get_connection(db_path)
+    try:
+        mem_cur = await conn.execute(
+            "SELECT content FROM memories WHERE approved = 1 ORDER BY updated_at DESC LIMIT 10"
+        )
+        mem_rows = [r["content"] for r in await mem_cur.fetchall()]
+    finally:
+        await conn.close()
+    if mem_rows:
+        mem_block = "User-approved memories:\n" + "\n".join(f"- {m}" for m in mem_rows)
+        system_content = f"{system_content}\n\n{mem_block}"
     if rag_context:
         system_content = f"{system_content}\n\n{rag_context}"
 
