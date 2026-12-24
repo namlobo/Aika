@@ -54,6 +54,29 @@ export interface TranscriptSegment {
   uncertain: boolean;
 }
 
+export interface SourceCitation {
+  filename: string;
+  chunk_index: number;
+  score: number;
+  excerpt: string;
+}
+
+export interface IndexedDocument {
+  id: string;
+  filename: string;
+  chunk_count: number;
+  status: string;
+  created_at: string;
+}
+
+export interface KnowledgeSearchHit {
+  document_id: string;
+  filename: string;
+  chunk_index: number;
+  content: string;
+  score: number;
+}
+
 export interface Message {
   id: string;
   conversation_id: string;
@@ -62,6 +85,7 @@ export interface Message {
   language?: string | null;
   uncertain?: boolean;
   segments?: TranscriptSegment[];
+  sources?: SourceCitation[];
   created_at: string;
 }
 
@@ -125,4 +149,32 @@ export async function deleteAllData(): Promise<{ deleted_conversations: number }
   const res = await fetch("/api/data", { method: "DELETE" });
   if (!res.ok) throw new Error("Failed to delete local data");
   return res.json();
+}
+
+export async function fetchDocuments(): Promise<IndexedDocument[]> {
+  const res = await fetch("/api/knowledge");
+  if (!res.ok) throw new Error("Failed to load documents");
+  return res.json();
+}
+
+export async function uploadDocument(file: File): Promise<IndexedDocument> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch("/api/knowledge/upload", { method: "POST", body: form });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Upload failed");
+  }
+  return res.json();
+}
+
+export async function searchKnowledge(q: string): Promise<KnowledgeSearchHit[]> {
+  const res = await fetch(`/api/knowledge/search?q=${encodeURIComponent(q)}`);
+  if (!res.ok) throw new Error("Search failed");
+  return res.json();
+}
+
+export async function deleteDocument(id: string): Promise<void> {
+  const res = await fetch(`/api/knowledge/${id}`, { method: "DELETE" });
+  if (!res.ok) throw new Error("Failed to delete document");
 }

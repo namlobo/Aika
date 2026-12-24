@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { TranscriptSegment } from "../api";
+import { SourceCitation, TranscriptSegment } from "../api";
 
 export type VoiceState = "idle" | "listening" | "processing" | "speaking";
 
@@ -16,6 +16,7 @@ export interface VoiceTranscriptEvent {
 interface UseVoiceSocketOptions {
   onTranscript: (ev: VoiceTranscriptEvent) => void;
   onLlmDelta: (delta: string) => void;
+  onSources?: (sources: SourceCitation[]) => void;
   onDone: (conversationId?: string) => void;
   onError: (message: string) => void;
   onWarning: (message: string) => void;
@@ -24,6 +25,7 @@ interface UseVoiceSocketOptions {
 export function useVoiceSocket({
   onTranscript,
   onLlmDelta,
+  onSources,
   onDone,
   onError,
   onWarning,
@@ -117,6 +119,9 @@ export function useVoiceSocket({
           case "llm_delta":
             onLlmDelta(payload.content as string);
             break;
+          case "sources":
+            onSources?.(payload.sources as SourceCitation[]);
+            break;
           case "done":
             onDone(payload.conversation_id as string | undefined);
             break;
@@ -132,7 +137,7 @@ export function useVoiceSocket({
         }
       };
     });
-  }, [flushPlayback, onDone, onError, onLlmDelta, onTranscript, onWarning, playNextChunk]);
+  }, [flushPlayback, onDone, onError, onLlmDelta, onSources, onTranscript, onWarning, playNextChunk]);
 
   const startSession = useCallback(
     async (config: {

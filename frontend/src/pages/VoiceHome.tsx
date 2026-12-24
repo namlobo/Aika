@@ -7,6 +7,7 @@ import {
   LanguageCapability,
   Message,
   SettingsData,
+  SourceCitation,
 } from "../api";
 import { useAudioCapture } from "../hooks/useAudioCapture";
 import { useVoiceSocket, VoiceTranscriptEvent } from "../hooks/useVoiceSocket";
@@ -120,6 +121,14 @@ export default function VoiceHome({
     );
   }, []);
 
+  const handleSources = useCallback((sources: SourceCitation[]) => {
+    const targetId = activeVoiceAssistantIdRef.current;
+    if (!targetId) return;
+    setMessages((prev) =>
+      prev.map((m) => (m.id === targetId ? { ...m, sources } : m))
+    );
+  }, []);
+
   const handleDone = useCallback((convId?: string) => {
     if (convId && !activeConversationId) {
       onSelectConversation(convId);
@@ -130,6 +139,7 @@ export default function VoiceHome({
   const { voiceState, startSession, sendAudioFrame, endUtterance, interrupt } = useVoiceSocket({
     onTranscript: handleTranscript,
     onLlmDelta: handleLlmDelta,
+    onSources: handleSources,
     onDone: handleDone,
     onError: (msg) => setError(msg),
     onWarning: (msg) => setWarning(msg),
@@ -224,8 +234,17 @@ export default function VoiceHome({
           if (!dataLine) continue;
           const event = JSON.parse(dataLine.slice(6));
 
-          if (event.type === "meta" && event.conversation_id && !activeConversationId) {
-            onSelectConversation(event.conversation_id);
+          if (event.type === "meta") {
+            if (event.conversation_id && !activeConversationId) {
+              onSelectConversation(event.conversation_id);
+            }
+            if (Array.isArray(event.sources) && event.sources.length > 0) {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === tempAssistantId ? { ...m, sources: event.sources } : m
+                )
+              );
+            }
           } else if (event.type === "delta") {
             setMessages((prev) =>
               prev.map((m) =>
@@ -393,6 +412,19 @@ export default function VoiceHome({
                 {msg.uncertain && (
                   <div className="mt-1.5 text-[11px] text-amber-200/90">
                     Low ASR confidence — Aika may ask for clarification.
+                  </div>
+                )}
+                {msg.sources && msg.sources.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5 border-t border-slate-800 pt-2">
+                    {msg.sources.map((src, sIdx) => (
+                      <span
+                        key={sIdx}
+                        title={src.excerpt}
+                        className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-indigo-300"
+                      >
+                        {src.filename} #{src.chunk_index + 1}
+                      </span>
+                    ))}
                   </div>
                 )}
               </div>
