@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from app.config import settings
 from app.core.language import detect_scripts
 from app.core.llm.llm_base import ChatMessage, ModelUnavailableError, build_system_prompt
+from app.core.rag.vector_store import wrap_rag_context
 from app.db.models import ConversationRepo, SettingsRepo
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -21,6 +22,7 @@ class ChatRequest(BaseModel):
     language: str | None = None
     code_switch_mode: str | None = None
     model: str | None = None
+    use_knowledge: bool = True
 
 
 @router.post("/stream")
@@ -55,20 +57,36 @@ async def stream_chat(payload: ChatRequest, request: Request) -> StreamingRespon
     await conv_repo.add_message(conversation_id, "user", text, language=language)
 
     detected_scripts = detect_scripts(text)
+    retrieved_chunks = (
+        await request.app.state.knowledge_store.search(text, top_k=3)
+        if payload.use_knowledge
+        else []
+    )
+    rag_context = wrap_rag_context(retrieved_chunks)
+    system_content = build_system_prompt(
+        language, code_switch_mode, detected_scripts=detected_scripts
+    )
+    if rag_context:
+        system_content = f"{system_content}\n\n{rag_context}"
+
     llm_messages = [
-        ChatMessage(
-            role="system",
-            content=build_system_prompt(
-                language, code_switch_mode, detected_scripts=detected_scripts
-            ),
-        ),
+        ChatMessage(role="system", content=system_content),
         *history,
         ChatMessage(role="user", content=text),
     ]
     llm_adapter = request.app.state.llm_adapter
+    sources_payload = [
+        {
+            "filename": c.filename,
+            "chunk_index": c.chunk_index,
+            "score": c.score,
+            "excerpt": c.content[:180],
+        }
+        for c in retrieved_chunks
+    ]
 
     async def event_stream() -> AsyncIterator[str]:
-        yield f"data: {json.dumps({'type': 'meta', 'conversation_id': conversation_id, 'model': model})}\n\n"
+        yield f"data: {json.dumps({'type': 'meta', 'conversation_id': conversation_id, 'model': model, 'sources': sources_payload})}\n\n"
         chunks: list[str] = []
         try:
             async for delta in llm_adapter.stream_chat(llm_messages, model=model):

@@ -13,6 +13,7 @@ from app.core.audio.asr_base import ASRUnavailableError
 from app.core.audio.vad import EnergyVAD
 from app.core.language import build_uncertainty_note, detect_scripts
 from app.core.llm.llm_base import ChatMessage, ModelUnavailableError, build_system_prompt
+from app.core.rag.vector_store import wrap_rag_context
 from app.core.tts.tts_base import TTSUnavailableError
 from app.db.models import ConversationRepo, SettingsRepo
 
@@ -148,17 +149,37 @@ async def voice_websocket(websocket: WebSocket) -> None:
         uncertain_spans = [s.text for s in transcript.segments if s.uncertain]
         uncertainty_note = build_uncertainty_note(uncertain_spans)
         detected_scripts = detect_scripts(transcript.text)
+        retrieved_chunks = await websocket.app.state.knowledge_store.search(
+            transcript.text, top_k=3
+        )
+        rag_context = wrap_rag_context(retrieved_chunks)
+        system_content = build_system_prompt(
+            language,
+            code_switch_mode,
+            uncertainty_note=uncertainty_note,
+            detected_scripts=detected_scripts,
+        )
+        if rag_context:
+            system_content = f"{system_content}\n\n{rag_context}"
+
+        if retrieved_chunks:
+            await websocket.send_json(
+                {
+                    "type": "sources",
+                    "sources": [
+                        {
+                            "filename": c.filename,
+                            "chunk_index": c.chunk_index,
+                            "score": c.score,
+                            "excerpt": c.content[:180],
+                        }
+                        for c in retrieved_chunks
+                    ],
+                }
+            )
 
         llm_messages = [
-            ChatMessage(
-                role="system",
-                content=build_system_prompt(
-                    language,
-                    code_switch_mode,
-                    uncertainty_note=uncertainty_note,
-                    detected_scripts=detected_scripts,
-                ),
-            ),
+            ChatMessage(role="system", content=system_content),
             *history,
             ChatMessage(role="user", content=transcript.text),
         ]

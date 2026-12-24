@@ -6,12 +6,14 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import chat, conversations, health, settings as settings_api, ws_voice
+from app.api import chat, conversations, health, knowledge, settings as settings_api, ws_voice
 from app.config import settings
 from app.core.audio.asr_base import ASRAdapter
 from app.core.audio.asr_whisper import FasterWhisperAdapter
 from app.core.llm.llm_base import LLMAdapter
 from app.core.llm.ollama import OllamaAdapter
+from app.core.rag.embeddings import EmbeddingAdapter, create_default_embedder
+from app.core.rag.vector_store import VectorKnowledgeStore
 from app.core.tts.kokoro import KokoroTTSAdapter
 from app.core.tts.tts_base import TTSAdapter
 from app.db.database import init_db
@@ -22,12 +24,15 @@ def create_app(
     llm_adapter: LLMAdapter | None = None,
     asr_adapter: ASRAdapter | None = None,
     tts_adapter: TTSAdapter | None = None,
+    embedder: EmbeddingAdapter | None = None,
 ) -> FastAPI:
     """Create and configure the Aika FastAPI application."""
     resolved_db = db_path or settings.resolved_db_path
     resolved_llm = llm_adapter or OllamaAdapter(settings.ollama_base_url)
     resolved_asr = asr_adapter or FasterWhisperAdapter()
     resolved_tts = tts_adapter or KokoroTTSAdapter()
+    resolved_embedder = embedder or create_default_embedder()
+    knowledge_store = VectorKnowledgeStore(resolved_db, resolved_embedder)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -37,6 +42,7 @@ def create_app(
         app.state.llm_adapter = resolved_llm
         app.state.asr_adapter = resolved_asr
         app.state.tts_adapter = resolved_tts
+        app.state.knowledge_store = knowledge_store
         yield
 
     app = FastAPI(title="Aika API", version="0.1.0", lifespan=lifespan)
@@ -44,6 +50,7 @@ def create_app(
     app.state.llm_adapter = resolved_llm
     app.state.asr_adapter = resolved_asr
     app.state.tts_adapter = resolved_tts
+    app.state.knowledge_store = knowledge_store
 
     app.add_middleware(
         CORSMiddleware,
@@ -56,6 +63,7 @@ def create_app(
     app.include_router(health.router)
     app.include_router(settings_api.router)
     app.include_router(conversations.router)
+    app.include_router(knowledge.router)
     app.include_router(chat.router)
     app.include_router(ws_voice.router)
     return app
