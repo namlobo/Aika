@@ -1,11 +1,13 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
-import { Mic, Send, AlertTriangle, Plus } from "lucide-react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { Mic, MicOff, Square, Send, AlertTriangle, Plus } from "lucide-react";
 import {
   fetchConversationDetail,
   HealthData,
   Message,
   SettingsData,
 } from "../api";
+import { useAudioCapture } from "../hooks/useAudioCapture";
+import { useVoiceSocket, VoiceTranscriptEvent } from "../hooks/useVoiceSocket";
 
 interface VoiceHomeProps {
   activeConversationId: string | null;
@@ -36,6 +38,8 @@ export default function VoiceHome({
   const [language, setLanguage] = useState(settings?.default_language ?? "en-IN");
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
+  const activeVoiceAssistantIdRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -57,6 +61,84 @@ export default function VoiceHome({
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
+
+  const handleTranscript = useCallback(
+    (ev: VoiceTranscriptEvent) => {
+      if (ev.conversation_id && !activeConversationId) {
+        onSelectConversation(ev.conversation_id);
+      }
+      if (!ev.text) {
+        setWarning("Could not catch speech clearly. Please try speaking again.");
+        return;
+      }
+      const now = new Date().toISOString();
+      const assistantId = `voice-assistant-${Date.now()}`;
+      activeVoiceAssistantIdRef.current = assistantId;
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `voice-user-${Date.now()}`,
+          conversation_id: ev.conversation_id ?? activeConversationId ?? "",
+          role: "user",
+          content: ev.text,
+          language: ev.language,
+          uncertain: ev.uncertain,
+          created_at: now,
+        },
+        {
+          id: assistantId,
+          conversation_id: ev.conversation_id ?? activeConversationId ?? "",
+          role: "assistant",
+          content: "",
+          language: ev.language,
+          created_at: now,
+        },
+      ]);
+    },
+    [activeConversationId, onSelectConversation]
+  );
+
+  const handleLlmDelta = useCallback((delta: string) => {
+    const targetId = activeVoiceAssistantIdRef.current;
+    if (!targetId) return;
+    setMessages((prev) =>
+      prev.map((m) => (m.id === targetId ? { ...m, content: m.content + delta } : m))
+    );
+  }, []);
+
+  const handleDone = useCallback((convId?: string) => {
+    if (convId && !activeConversationId) {
+      onSelectConversation(convId);
+    }
+    activeVoiceAssistantIdRef.current = null;
+  }, [activeConversationId, onSelectConversation]);
+
+  const { voiceState, startSession, sendAudioFrame, endUtterance, interrupt } = useVoiceSocket({
+    onTranscript: handleTranscript,
+    onLlmDelta: handleLlmDelta,
+    onDone: handleDone,
+    onError: (msg) => setError(msg),
+    onWarning: (msg) => setWarning(msg),
+  });
+
+  const { capturing, micError, startCapture, stopCapture } = useAudioCapture(sendAudioFrame);
+
+  async function handleMicToggle() {
+    setError(null);
+    setWarning(null);
+    if (capturing) {
+      stopCapture();
+      endUtterance();
+      return;
+    }
+    await startSession({ conversation_id: activeConversationId, language });
+    await startCapture();
+  }
+
+  function handleInterrupt() {
+    stopCapture();
+    interrupt();
+  }
 
   async function handleSend(e: FormEvent) {
     e.preventDefault();
@@ -149,7 +231,8 @@ export default function VoiceHome({
         <div>
           <h1 className="text-lg font-semibold text-white">Voice &amp; Text Assistant</h1>
           <p className="text-xs text-slate-400">
-            Local-first multilingual &amp; code-switching assistant (Phase 1: Text foundation)
+            Local-first multilingual &amp; code-switching assistant · State:{" "}
+            <span className="font-medium capitalize text-indigo-300">{voiceState}</span>
           </p>
         </div>
 
@@ -189,9 +272,15 @@ export default function VoiceHome({
         </div>
       )}
 
-      {error && (
+      {(error || micError) && (
         <div className="mx-6 mt-4 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
-          {error}
+          {error || micError}
+        </div>
+      )}
+
+      {warning && (
+        <div className="mx-6 mt-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+          {warning}
         </div>
       )}
 
@@ -200,16 +289,20 @@ export default function VoiceHome({
           <div className="flex h-full flex-col items-center justify-center text-center">
             <button
               type="button"
-              disabled
-              title="Live microphone & VAD/ASR/TTS arrive in Phase 2"
-              className="mb-4 flex h-20 w-20 cursor-not-allowed items-center justify-center rounded-full border border-indigo-500/40 bg-indigo-500/15 text-indigo-300"
+              onClick={handleMicToggle}
+              className={`mb-4 flex h-20 w-20 items-center justify-center rounded-full border transition ${
+                capturing
+                  ? "animate-pulse border-rose-500 bg-rose-500/20 text-rose-300"
+                  : "border-indigo-500/50 bg-indigo-500/15 text-indigo-300 hover:bg-indigo-500/25"
+              }`}
             >
-              <Mic className="h-8 w-8" />
+              {capturing ? <MicOff className="h-8 w-8" /> : <Mic className="h-8 w-8" />}
             </button>
-            <h2 className="text-base font-medium text-slate-200">Start a conversation with Aika</h2>
+            <h2 className="text-base font-medium text-slate-200">
+              {capturing ? "Listening... Click to finish speaking" : "Tap the microphone to speak"}
+            </h2>
             <p className="mt-1 max-w-md text-sm text-slate-400">
-              Type below in English, Hindi, Kannada, Konkani, or mixed speech. Live microphone voice
-              capture &amp; spoken replies will be wired in Phase 2.
+              Speak naturally in English, Hindi, Kannada, Konkani, or mixed speech, or type below.
             </p>
           </div>
         ) : (
@@ -225,7 +318,12 @@ export default function VoiceHome({
                     : "border border-slate-800 bg-slate-900 text-slate-200"
                 }`}
               >
-                {msg.content || (streaming && msg.role === "assistant" ? "Thinking..." : "")}
+                <div>{msg.content || (msg.role === "assistant" ? "Thinking..." : "")}</div>
+                {msg.uncertain && (
+                  <div className="mt-1.5 text-[11px] text-amber-200/90">
+                    Low ASR confidence — Aika may ask for clarification.
+                  </div>
+                )}
               </div>
             </div>
           ))
@@ -234,12 +332,37 @@ export default function VoiceHome({
       </div>
 
       <form onSubmit={handleSend} className="border-t border-slate-800 px-6 py-4">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleMicToggle}
+            title={capturing ? "Stop listening and send" : "Start voice input"}
+            className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition ${
+              capturing
+                ? "border-rose-500 bg-rose-500/20 text-rose-300"
+                : "border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800"
+            }`}
+          >
+            {capturing ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+          </button>
+
+          {voiceState !== "idle" && (
+            <button
+              type="button"
+              onClick={handleInterrupt}
+              title="Interrupt & cancel"
+              className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-500/15 px-3 text-xs font-medium text-rose-200 hover:bg-rose-500/25"
+            >
+              <Square className="h-3.5 w-3.5 fill-current" />
+              Stop
+            </button>
+          )}
+
           <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask Aika anything (e.g., 'Explain RAG in simple Kannada + English')..."
+            placeholder="Type or use the mic (e.g., 'Explain RAG in simple Kannada + English')..."
             className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
           />
           <button
