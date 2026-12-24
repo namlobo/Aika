@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import chat, conversations, health, knowledge, memory, settings as settings_api, tools, ws_voice
+from app.api import chat, conversations, health, knowledge, lab, memory, settings as settings_api, tools, ws_voice
 from app.config import settings
 from app.core.audio.asr_base import ASRAdapter
 from app.core.audio.asr_whisper import FasterWhisperAdapter
@@ -27,16 +27,22 @@ def create_app(
     tts_adapter: TTSAdapter | None = None,
     embedder: EmbeddingAdapter | None = None,
     allowed_root: Path | None = None,
+    asr_registry: dict[str, ASRAdapter] | None = None,
 ) -> FastAPI:
     """Create and configure the Aika FastAPI application."""
     resolved_db = db_path or settings.resolved_db_path
     resolved_llm = llm_adapter or OllamaAdapter(settings.ollama_base_url)
-    resolved_asr = asr_adapter or FasterWhisperAdapter()
+    resolved_asr = asr_adapter or FasterWhisperAdapter(model_size="small")
     resolved_tts = tts_adapter or KokoroTTSAdapter()
     resolved_embedder = embedder or create_default_embedder()
     knowledge_store = VectorKnowledgeStore(resolved_db, resolved_embedder)
     workspace_root = allowed_root or Path(__file__).resolve().parents[2]
     tool_executor = LocalToolExecutor(resolved_db, knowledge_store, workspace_root)
+    resolved_asr_registry = asr_registry or {
+        "faster-whisper-tiny-int8": FasterWhisperAdapter(model_size="tiny"),
+        "faster-whisper-small-int8": resolved_asr,
+        "faster-whisper-medium-int8": FasterWhisperAdapter(model_size="medium"),
+    }
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -48,6 +54,7 @@ def create_app(
         app.state.tts_adapter = resolved_tts
         app.state.knowledge_store = knowledge_store
         app.state.tool_executor = tool_executor
+        app.state.asr_registry = resolved_asr_registry
         yield
 
     app = FastAPI(title="Aika API", version="0.1.0", lifespan=lifespan)
@@ -57,6 +64,7 @@ def create_app(
     app.state.tts_adapter = resolved_tts
     app.state.knowledge_store = knowledge_store
     app.state.tool_executor = tool_executor
+    app.state.asr_registry = resolved_asr_registry
 
     app.add_middleware(
         CORSMiddleware,
@@ -70,6 +78,7 @@ def create_app(
     app.include_router(settings_api.router)
     app.include_router(conversations.router)
     app.include_router(knowledge.router)
+    app.include_router(lab.router)
     app.include_router(memory.router)
     app.include_router(tools.router)
     app.include_router(chat.router)

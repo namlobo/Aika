@@ -85,6 +85,16 @@ CREATE TABLE IF NOT EXISTS tool_executions (
     result_preview TEXT,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS eval_runs (
+    id TEXT PRIMARY KEY,
+    audio_filename TEXT NOT NULL,
+    language TEXT NOT NULL,
+    reference_transcript TEXT NOT NULL,
+    error_tags_json TEXT NOT NULL,
+    results_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
 
 
