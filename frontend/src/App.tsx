@@ -11,6 +11,7 @@ import { fetchHealth, fetchSettings, HealthData, SettingsData } from "./api";
 import VoiceHome from "./pages/VoiceHome";
 import Conversations from "./pages/Conversations";
 import Knowledge from "./pages/Knowledge";
+import SpeechLab from "./pages/SpeechLab";
 import Tools from "./pages/Tools";
 import Settings from "./pages/Settings";
 
@@ -24,17 +25,6 @@ const NAV_ITEMS: { key: NavKey; label: string; icon: typeof Mic }[] = [
   { key: "tools", label: "Tools & MCP", icon: Wrench },
   { key: "settings", label: "Settings", icon: SettingsIcon },
 ];
-
-function PlaceholderPage({ title, phase }: { title: string; phase: string }) {
-  return (
-    <div className="flex h-full flex-col items-center justify-center p-8 text-center">
-      <h1 className="text-lg font-semibold text-white">{title}</h1>
-      <p className="mt-2 max-w-md text-sm text-slate-400">
-        Scheduled for {phase}. The navigation shell is ready and will be wired in that phase.
-      </p>
-    </div>
-  );
-}
 
 export default function App() {
   const [tab, setTab] = useState<NavKey>("home");
@@ -105,7 +95,7 @@ export default function App() {
           />
         )}
         {tab === "knowledge" && <Knowledge />}
-        {tab === "lab" && <PlaceholderPage title="Speech Intelligence Lab" phase="Phase 6" />}
+        {tab === "lab" && <SpeechLab />}
         {tab === "tools" && <Tools />}
         {tab === "settings" && <Settings settings={settings} onSettingsChange={setSettings} />}
       </main>

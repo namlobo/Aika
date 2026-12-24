@@ -104,6 +104,43 @@ export interface ToolExecution {
   created_at: string;
 }
 
+export interface LabModel {
+  id: string;
+  available: boolean;
+  runtime: string;
+  model?: string;
+  error?: string;
+}
+
+export interface LabModelResult {
+  model_id: string;
+  transcript?: string;
+  detected_language?: string;
+  confidence?: number;
+  uncertain?: boolean;
+  latency_ms?: number;
+  metrics?: {
+    wer: number;
+    cer: number;
+    substitutions: number;
+    insertions: number;
+    deletions: number;
+    ref_words: number;
+    hyp_words: number;
+  } | null;
+  error?: string;
+}
+
+export interface EvalRun {
+  id: string;
+  audio_filename: string;
+  language: string;
+  reference_transcript: string;
+  error_tags: string[];
+  results: LabModelResult[];
+  created_at: string;
+}
+
 export interface Message {
   id: string;
   conversation_id: string;
@@ -279,4 +316,42 @@ export async function fetchToolHistory(): Promise<ToolExecution[]> {
   const res = await fetch("/api/tools/history");
   if (!res.ok) throw new Error("Failed to load tool history");
   return res.json();
+}
+
+export async function fetchLabModels(): Promise<LabModel[]> {
+  const res = await fetch("/api/lab/models");
+  if (!res.ok) throw new Error("Failed to load ASR models");
+  return res.json();
+}
+
+export async function evaluateLabAudio(params: {
+  file: File;
+  models: string[];
+  referenceTranscript: string;
+  language: string;
+  errorTags: string[];
+}): Promise<EvalRun> {
+  const form = new FormData();
+  form.append("file", params.file);
+  form.append("models", params.models.join(","));
+  form.append("reference_transcript", params.referenceTranscript);
+  form.append("language", params.language);
+  form.append("error_tags", JSON.stringify(params.errorTags));
+  const res = await fetch("/api/lab/evaluate", { method: "POST", body: form });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Evaluation failed");
+  }
+  return res.json();
+}
+
+export async function fetchEvalRuns(): Promise<EvalRun[]> {
+  const res = await fetch("/api/lab/runs");
+  if (!res.ok) throw new Error("Failed to load evaluation runs");
+  return res.json();
+}
+
+export async function deleteEvalRun(id: string): Promise<void> {
+  const res = await fetch(`/api/lab/runs/${id}`, { method: "DELETE" });
+  if (!res.ok) throw new Error("Failed to delete evaluation run");
 }
