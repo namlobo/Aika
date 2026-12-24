@@ -11,6 +11,7 @@ import { fetchHealth, fetchSettings, HealthData, SettingsData } from "./api";
 import VoiceHome from "./pages/VoiceHome";
 import Conversations from "./pages/Conversations";
 import Knowledge from "./pages/Knowledge";
+import Tools from "./pages/Tools";
 import Settings from "./pages/Settings";
 
 type NavKey = "home" | "conversations" | "knowledge" | "lab" | "tools" | "settings";
@@ -105,7 +106,7 @@ export default function App() {
         )}
         {tab === "knowledge" && <Knowledge />}
         {tab === "lab" && <PlaceholderPage title="Speech Intelligence Lab" phase="Phase 6" />}
-        {tab === "tools" && <PlaceholderPage title="Tools & MCP Integrations" phase="Phase 5" />}
+        {tab === "tools" && <Tools />}
         {tab === "settings" && <Settings settings={settings} onSettingsChange={setSettings} />}
       </main>
     </div>

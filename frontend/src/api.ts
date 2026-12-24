@@ -77,6 +77,33 @@ export interface KnowledgeSearchHit {
   score: number;
 }
 
+export interface MemoryItem {
+  id: string;
+  content: string;
+  category: string;
+  approved: boolean;
+  source_conversation_id?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ToolInfo {
+  name: string;
+  server: string;
+  description: string;
+  sensitive: boolean;
+  permission: "allow" | "ask" | "deny";
+}
+
+export interface ToolExecution {
+  id: string;
+  tool_name: string;
+  arguments_json: string;
+  status: string;
+  result_preview?: string | null;
+  created_at: string;
+}
+
 export interface Message {
   id: string;
   conversation_id: string;
@@ -177,4 +204,79 @@ export async function searchKnowledge(q: string): Promise<KnowledgeSearchHit[]> 
 export async function deleteDocument(id: string): Promise<void> {
   const res = await fetch(`/api/knowledge/${id}`, { method: "DELETE" });
   if (!res.ok) throw new Error("Failed to delete document");
+}
+
+export async function fetchMemories(): Promise<MemoryItem[]> {
+  const res = await fetch("/api/memory");
+  if (!res.ok) throw new Error("Failed to load memories");
+  return res.json();
+}
+
+export async function createMemory(content: string, category = "fact", approved = true): Promise<MemoryItem> {
+  const res = await fetch("/api/memory", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content, category, approved }),
+  });
+  if (!res.ok) throw new Error("Failed to create memory");
+  return res.json();
+}
+
+export async function updateMemory(
+  id: string,
+  patch: Partial<Pick<MemoryItem, "content" | "category" | "approved">>
+): Promise<MemoryItem> {
+  const res = await fetch(`/api/memory/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) throw new Error("Failed to update memory");
+  return res.json();
+}
+
+export async function deleteMemory(id: string): Promise<void> {
+  const res = await fetch(`/api/memory/${id}`, { method: "DELETE" });
+  if (!res.ok) throw new Error("Failed to delete memory");
+}
+
+export async function fetchTools(): Promise<ToolInfo[]> {
+  const res = await fetch("/api/tools");
+  if (!res.ok) throw new Error("Failed to load tools");
+  return res.json();
+}
+
+export async function updateToolPermission(
+  toolName: string,
+  permission: ToolInfo["permission"]
+): Promise<void> {
+  const res = await fetch(`/api/tools/${toolName}/permission`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ permission }),
+  });
+  if (!res.ok) throw new Error("Failed to update permission");
+}
+
+export async function executeTool(
+  tool_name: string,
+  argumentsObj: Record<string, unknown>,
+  confirmed = false
+): Promise<{ status: string; output?: string; message?: string }> {
+  const res = await fetch("/api/tools/execute", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ tool_name, arguments: argumentsObj, confirmed }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Tool execution failed");
+  }
+  return res.json();
+}
+
+export async function fetchToolHistory(): Promise<ToolExecution[]> {
+  const res = await fetch("/api/tools/history");
+  if (!res.ok) throw new Error("Failed to load tool history");
+  return res.json();
 }
