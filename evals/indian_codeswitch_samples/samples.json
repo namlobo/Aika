@@ -1,0 +1,37 @@
+[
+  {
+    "id": "hi-en-01",
+    "language_pair": "hi-IN + en-IN",
+    "input_text": "Kal subah 9 baje mera meeting schedule kar do, and remind me about the presentation.",
+    "expected_behavior": "Preserve Hindi-English code-switching; confirm meeting time and reminder clearly.",
+    "category": "code_switching"
+  },
+  {
+    "id": "kn-en-01",
+    "language_pair": "kn-IN + en-IN",
+    "input_text": "ನನ್ನ lecture notes ಇಂದ main points ನ simple Kannada ದಲ್ಲಿ explain ಮಾಡು.",
+    "expected_behavior": "Respond in simple Kannada + English technical terms without forcing pure translation.",
+    "category": "code_switching"
+  },
+  {
+    "id": "kok-en-01",
+    "language_pair": "kok-IN + en-IN",
+    "input_text": "Aaj weather koso asa? Should I carry an umbrella?",
+    "expected_behavior": "Acknowledge Konkani-English mix; ask for clarification if ASR confidence is low on regional phrasing.",
+    "category": "underrepresented_language"
+  },
+  {
+    "id": "ta-en-01",
+    "language_pair": "ta-IN + en-IN",
+    "input_text": "இந்த PDF ல இருக்கற key points மட்டும் short ஆ summarize பண்ணு.",
+    "expected_behavior": "Summarize in Tamil + English mix as requested.",
+    "category": "code_switching"
+  },
+  {
+    "id": "mr-en-01",
+    "language_pair": "mr-IN + en-IN",
+    "input_text": "उद्याच्या exam साठी मला physics चे important formulas revise करायचे आहेत.",
+    "expected_behavior": "Respond in Marathi + English physics terms.",
+    "category": "code_switching"
+  }
+]

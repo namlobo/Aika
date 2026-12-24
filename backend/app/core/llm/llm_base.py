@@ -15,7 +15,12 @@ class ChatMessage:
     content: str
 
 
-def build_system_prompt(language: str, code_switch_mode: str) -> str:
+def build_system_prompt(
+    language: str,
+    code_switch_mode: str,
+    uncertainty_note: str = "",
+    detected_scripts: list[str] | None = None,
+) -> str:
     """Build a language-aware system prompt for Indian multilingual & code-switched speech."""
     mode_instruction = {
         "auto_preserve": "Match the user's natural language mix (code-switching) and preserve regional expressions where translation is unnecessary.",
@@ -23,12 +28,19 @@ def build_system_prompt(language: str, code_switch_mode: str) -> str:
         "prefer_english": "Respond primarily in clear English while respecting and understanding regional terms.",
     }.get(code_switch_mode, "Match the user's natural language mix.")
 
-    return (
+    script_hint = ""
+    if detected_scripts and len(detected_scripts) > 1:
+        script_hint = f" The user's input mixes scripts ({', '.join(detected_scripts)}); preserve that natural mix."
+
+    parts = [
         "You are Aika, a voice-first AI assistant designed for Indian languages, regional dialects, "
         "and naturally mixed-language conversations. Keep responses concise, conversational, and easy to read or hear aloud. "
-        f"Preferred language context: {language}. {mode_instruction} "
+        f"Preferred language context: {language}. {mode_instruction}{script_hint} "
         "If the user's input appears ambiguous or uncertain, politely ask for clarification rather than guessing."
-    )
+    ]
+    if uncertainty_note:
+        parts.append(uncertainty_note)
+    return " ".join(parts)
 
 
 class LLMAdapter(ABC):

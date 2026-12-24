@@ -11,6 +11,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from app.config import settings
 from app.core.audio.asr_base import ASRUnavailableError
 from app.core.audio.vad import EnergyVAD
+from app.core.language import build_uncertainty_note, detect_scripts
 from app.core.llm.llm_base import ChatMessage, ModelUnavailableError, build_system_prompt
 from app.core.tts.tts_base import TTSUnavailableError
 from app.db.models import ConversationRepo, SettingsRepo
@@ -41,6 +42,7 @@ async def voice_websocket(websocket: WebSocket) -> None:
     session_cfg: dict[str, Any] = {
         "conversation_id": None,
         "language": settings.default_language,
+        "code_switch_mode": None,
         "model": settings.default_llm_model,
         "voice": None,
         "speed": 1.0,
@@ -91,7 +93,10 @@ async def voice_websocket(websocket: WebSocket) -> None:
         conv_repo = ConversationRepo(db_path)
         settings_repo = SettingsRepo(db_path)
         stored_settings = await settings_repo.get_all()
-        code_switch_mode = stored_settings.get("code_switch_mode", settings.code_switch_mode)
+        code_switch_mode = str(
+            session_cfg["code_switch_mode"]
+            or stored_settings.get("code_switch_mode", settings.code_switch_mode)
+        )
         model = str(session_cfg["model"] or stored_settings.get("default_llm_model", settings.default_llm_model))
 
         conv_id = session_cfg["conversation_id"]
@@ -129,11 +134,31 @@ async def voice_websocket(websocket: WebSocket) -> None:
                 "language": transcript.language,
                 "confidence": transcript.confidence,
                 "uncertain": transcript.uncertain,
+                "segments": [
+                    {
+                        "text": s.text,
+                        "confidence": s.confidence,
+                        "uncertain": s.uncertain,
+                    }
+                    for s in transcript.segments
+                ],
             }
         )
 
+        uncertain_spans = [s.text for s in transcript.segments if s.uncertain]
+        uncertainty_note = build_uncertainty_note(uncertain_spans)
+        detected_scripts = detect_scripts(transcript.text)
+
         llm_messages = [
-            ChatMessage(role="system", content=build_system_prompt(language, code_switch_mode)),
+            ChatMessage(
+                role="system",
+                content=build_system_prompt(
+                    language,
+                    code_switch_mode,
+                    uncertainty_note=uncertainty_note,
+                    detected_scripts=detected_scripts,
+                ),
+            ),
             *history,
             ChatMessage(role="user", content=transcript.text),
         ]
@@ -206,7 +231,7 @@ async def voice_websocket(websocket: WebSocket) -> None:
                 msg_type = data.get("type")
 
                 if msg_type == "start":
-                    for key in ("conversation_id", "language", "model", "voice", "speed"):
+                    for key in ("conversation_id", "language", "code_switch_mode", "model", "voice", "speed"):
                         if key in data:
                             session_cfg[key] = data[key]
                     vad.reset()

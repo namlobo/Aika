@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from app.config import settings
+from app.core.language import detect_scripts
 from app.core.llm.llm_base import ChatMessage, ModelUnavailableError, build_system_prompt
 from app.db.models import ConversationRepo, SettingsRepo
 
@@ -18,6 +19,7 @@ class ChatRequest(BaseModel):
     conversation_id: str | None = None
     message: str
     language: str | None = None
+    code_switch_mode: str | None = None
     model: str | None = None
 
 
@@ -33,7 +35,9 @@ async def stream_chat(payload: ChatRequest, request: Request) -> StreamingRespon
     stored_settings = await settings_repo.get_all()
 
     language = payload.language or stored_settings.get("default_language", settings.default_language)
-    code_switch_mode = stored_settings.get("code_switch_mode", settings.code_switch_mode)
+    code_switch_mode = payload.code_switch_mode or stored_settings.get(
+        "code_switch_mode", settings.code_switch_mode
+    )
     model = payload.model or stored_settings.get("default_llm_model", settings.default_llm_model)
 
     if payload.conversation_id:
@@ -50,8 +54,14 @@ async def stream_chat(payload: ChatRequest, request: Request) -> StreamingRespon
 
     await conv_repo.add_message(conversation_id, "user", text, language=language)
 
+    detected_scripts = detect_scripts(text)
     llm_messages = [
-        ChatMessage(role="system", content=build_system_prompt(language, code_switch_mode)),
+        ChatMessage(
+            role="system",
+            content=build_system_prompt(
+                language, code_switch_mode, detected_scripts=detected_scripts
+            ),
+        ),
         *history,
         ChatMessage(role="user", content=text),
     ]

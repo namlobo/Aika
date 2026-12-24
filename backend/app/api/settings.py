@@ -6,6 +6,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
 from app.config import MODEL_REGISTRY, ModelCapability, settings
+from app.core.language import LanguageCapability, get_language_capabilities
 from app.db.models import ConversationRepo, SettingsRepo
 
 router = APIRouter(prefix="/api", tags=["settings"])
@@ -74,6 +75,14 @@ async def update_settings(payload: SettingsUpdate, request: Request) -> Settings
 @router.get("/models", response_model=list[ModelCapability])
 async def list_models() -> list[ModelCapability]:
     return MODEL_REGISTRY
+
+
+@router.get("/languages", response_model=list[LanguageCapability])
+async def list_languages(request: Request) -> list[LanguageCapability]:
+    repo = SettingsRepo(request.app.state.db_path)
+    stored = await repo.get_all()
+    model_id = stored.get("default_llm_model", settings.default_llm_model)
+    return get_language_capabilities(llm_model_id=model_id)
 
 
 @router.delete("/data")
