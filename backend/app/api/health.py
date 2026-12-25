@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from dataclasses import asdict
 import platform
 
 from fastapi import APIRouter, Request
 
 from app.config import settings
+from app.core.hardware import detect_hardware
 
 router = APIRouter(prefix="/api", tags=["health"])
 
@@ -19,6 +21,7 @@ async def health_check(request: Request) -> dict[str, object]:
         "app": settings.app_name,
         "offline_mode": settings.offline_mode,
         "python_version": platform.python_version(),
+        "hardware": asdict(detect_hardware()),
         "llm": llm_status,
         "asr": asr_status,
         "tts": tts_status,

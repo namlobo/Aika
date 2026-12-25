@@ -10,6 +10,7 @@ from app.api import chat, conversations, health, knowledge, lab, memory, setting
 from app.config import settings
 from app.core.audio.asr_base import ASRAdapter
 from app.core.audio.asr_whisper import FasterWhisperAdapter
+from app.core.hardware import detect_hardware
 from app.core.llm.llm_base import LLMAdapter
 from app.core.llm.ollama import OllamaAdapter
 from app.core.mcp.registry import LocalToolExecutor
@@ -30,18 +31,25 @@ def create_app(
     asr_registry: dict[str, ASRAdapter] | None = None,
 ) -> FastAPI:
     """Create and configure the Aika FastAPI application."""
+    hw = detect_hardware()
     resolved_db = db_path or settings.resolved_db_path
     resolved_llm = llm_adapter or OllamaAdapter(settings.ollama_base_url)
-    resolved_asr = asr_adapter or FasterWhisperAdapter(model_size="small")
+    resolved_asr = asr_adapter or FasterWhisperAdapter(
+        model_size="small", device=hw.device, compute_type=hw.asr_compute_type
+    )
     resolved_tts = tts_adapter or KokoroTTSAdapter()
     resolved_embedder = embedder or create_default_embedder()
     knowledge_store = VectorKnowledgeStore(resolved_db, resolved_embedder)
     workspace_root = allowed_root or Path(__file__).resolve().parents[2]
     tool_executor = LocalToolExecutor(resolved_db, knowledge_store, workspace_root)
     resolved_asr_registry = asr_registry or {
-        "faster-whisper-tiny-int8": FasterWhisperAdapter(model_size="tiny"),
+        "faster-whisper-tiny-int8": FasterWhisperAdapter(
+            model_size="tiny", device=hw.device, compute_type=hw.asr_compute_type
+        ),
         "faster-whisper-small-int8": resolved_asr,
-        "faster-whisper-medium-int8": FasterWhisperAdapter(model_size="medium"),
+        "faster-whisper-medium-int8": FasterWhisperAdapter(
+            model_size="medium", device=hw.device, compute_type=hw.asr_compute_type
+        ),
     }
 
     @asynccontextmanager

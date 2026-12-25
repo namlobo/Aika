@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.config import MODEL_REGISTRY, ModelCapability, settings
 from app.core.language import LanguageCapability, get_language_capabilities
+from app.db.database import get_connection
 from app.db.models import ConversationRepo, SettingsRepo
 
 router = APIRouter(prefix="/api", tags=["settings"])
@@ -87,7 +88,24 @@ async def list_languages(request: Request) -> list[LanguageCapability]:
 
 @router.delete("/data")
 async def delete_all_user_data(request: Request) -> dict[str, object]:
-    """Delete all local conversations and messages per user privacy controls."""
-    conv_repo = ConversationRepo(request.app.state.db_path)
+    """Delete all local conversations, documents, memories, notes, and eval runs."""
+    db_path = request.app.state.db_path
+    conv_repo = ConversationRepo(db_path)
     deleted_conversations = await conv_repo.delete_all_conversations()
-    return {"deleted_conversations": deleted_conversations}
+
+    conn = await get_connection(db_path)
+    try:
+        doc_cur = await conn.execute("DELETE FROM documents")
+        mem_cur = await conn.execute("DELETE FROM memories")
+        note_cur = await conn.execute("DELETE FROM notes")
+        eval_cur = await conn.execute("DELETE FROM eval_runs")
+        await conn.commit()
+        return {
+            "deleted_conversations": deleted_conversations,
+            "deleted_documents": doc_cur.rowcount,
+            "deleted_memories": mem_cur.rowcount,
+            "deleted_notes": note_cur.rowcount,
+            "deleted_eval_runs": eval_cur.rowcount,
+        }
+    finally:
+        await conn.close()
